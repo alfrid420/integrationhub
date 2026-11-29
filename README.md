@@ -7,8 +7,8 @@ destinations are built-in mocks you can break and fix at will.
 
 ## Live demo
 
-- **Website:** _(fill in after deploy — Vercel production URL)_
-- **API:** _(fill in after deploy — Render URL)_ — docs at `/docs`, health at `/health`
+- **Website:** https://integrationhub-bay.vercel.app
+- **API:** https://integrationhub-api-o7vg.onrender.com — docs at `/docs`, health at `/health`
 - **Repo:** https://github.com/alfrid420/integrationhub
 
 Demo logins (password for all: `demo1234`): operator@hub.demo,
