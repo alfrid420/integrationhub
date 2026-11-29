@@ -1,0 +1,20 @@
+# Render deploy for the IntegrationHub API (Python environment, free tier).
+# The frontend is a separate static site (Vite build output, dist/).
+services:
+  - type: web
+    name: integrationhub-api
+    env: python
+    region: oregon
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    # No preDeployCommand: Render's free tier does not support it.
+    # The app seeds its own demo data on startup when the DB is empty
+    # (see app/main.py), so a fresh deploy still gets demo logins.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --app-dir backend
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: INTEGRATIONHUB_SECRET_KEY
+        generateValue: true
+      # DATABASE_URL is intentionally unset here: the free tier uses the
+      # local SQLite file. Set it to a Render Postgres URL for production.
