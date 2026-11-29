@@ -1,5 +1,41 @@
-import { useEffect, useState } from 'react'
+import { Component, useEffect, useState } from 'react'
 import { api, login, logout, currentUser, publicStats, API_URL } from './api.js'
+
+/* Error boundary: a crash in one view must never blank the whole app.
+   Shows what went wrong (message + component stack) with a way back. */
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null, info: null }
+  }
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+  componentDidCatch(error, info) {
+    this.setState({ info })
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="app">
+        <main>
+          <section className="card">
+            <h3>Something went wrong in this view</h3>
+            <p className="error">{String(this.state.error?.message || this.state.error)}</p>
+            <details>
+              <summary className="muted small">Technical details (for debugging)</summary>
+              <pre className="code">{this.state.info?.componentStack || ''}</pre>
+            </details>
+            <div className="row">
+              <button className="btn-primary" onClick={() => window.location.reload()}>Reload the app</button>
+              <button className="btn-ghost" onClick={() => { this.setState({ error: null, info: null }); this.props.onReset?.() }}>Back to dashboard</button>
+            </div>
+          </section>
+        </main>
+      </div>
+    )
+  }
+}
 
 const STATUS_CLASS = {
   delivered: 'pill pill-green',
@@ -17,7 +53,8 @@ function pretty(obj) {
 }
 
 function StatusPill({ status }) {
-  return <span className={STATUS_CLASS[status] || 'pill pill-grey'}>{status.replace('_', ' ')}</span>
+  const s = status ?? 'unknown'
+  return <span className={STATUS_CLASS[s] || 'pill pill-grey'}>{String(s).replace('_', ' ')}</span>
 }
 
 /* ---------------- Login ---------------- */
@@ -262,7 +299,7 @@ function Dashboard({ refreshKey }) {
   }, [refreshKey])
   if (error) return <p className="error">{error}</p>
   if (!data) return <p>Loading…</p>
-  const maxHour = Math.max(1, ...data.events_per_hour.map((h) => h.events))
+  const maxHour = Math.max(1, ...(data.events_per_hour || []).map((h) => h.events))
   const latency = (v) => (v == null ? null : v < 1 ? '<1 ms' : `${v} ms`)
   const kpi = (label, value) => (
     <div className="kpi"><span>{value ?? '—'}</span>{label}</div>
@@ -282,7 +319,7 @@ function Dashboard({ refreshKey }) {
         <section className="card">
           <h3>Events per hour (last 12h)</h3>
           <div className="bars">
-            {data.events_per_hour.map((h) => (
+            {(data.events_per_hour || []).map((h) => (
               <div className="bar-col" key={h.hour} title={`${h.hour}: ${h.events} events`}>
                 <div className="bar" style={{ height: `${Math.max(4, (h.events / maxHour) * 90)}px` }} />
                 <span>{h.hour}</span>
@@ -295,7 +332,7 @@ function Dashboard({ refreshKey }) {
           <table className="table">
             <thead><tr><th>Connector</th><th>Kind</th><th>24h events</th><th>Success</th><th>Status</th></tr></thead>
             <tbody>
-              {data.connectors.map((c) => (
+              {(data.connectors || []).map((c) => (
                 <tr key={c.id}>
                   <td>{c.name}</td>
                   <td>{c.kind}</td>
@@ -472,7 +509,7 @@ function Connectors({ refreshKey, onChanged }) {
             <h3>{detail.name}</h3>
             {canWrite && <span className="row">
               <button className="btn-secondary" onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit'}</button>
-              {user.role === 'admin' && <button className="btn-danger" onClick={() => remove(detail)}>Delete</button>}
+              {user?.role === 'admin' && <button className="btn-danger" onClick={() => remove(detail)}>Delete</button>}
             </span>}
           </div>
           {detail.kind === 'source' && (
@@ -546,7 +583,7 @@ function Events({ onOpen, refreshKey }) {
       <table className="table">
         <thead><tr><th>Event</th><th>Type</th><th>Connector</th><th>Status</th><th>Deliveries</th><th>Received</th></tr></thead>
         <tbody>
-          {events.map((e) => (
+          {(events || []).map((e) => (
             <tr key={e.id} className="clickable" onClick={() => onOpen(e.id)}>
               <td><code>{e.event_id}</code></td>
               <td>{e.event_type}</td>
@@ -568,7 +605,10 @@ function EventDetail({ id, onBack, onChanged }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const load = () => api(`/api/events/${id}`).then(setEvent).catch((e) => setError(e.message))
+  // NOTE: load must NOT return the fetch promise — useEffect treats a
+  // returned value as the cleanup function, and calling a Promise on
+  // unmount crashes the whole app ("n is not a function" blank page).
+  const load = () => { api(`/api/events/${id}`).then(setEvent).catch((e) => setError(e.message)) }
   useEffect(load, [id])
   if (error) return <p className="error">{error}</p>
   if (!event) return <p>Loading…</p>
@@ -607,7 +647,7 @@ function EventDetail({ id, onBack, onChanged }) {
           <h4>Deliveries</h4>
           {canReplay && <button className="btn-primary" onClick={replay} disabled={busy}>{busy ? 'Replaying…' : '↻ Replay failed deliveries'}</button>}
         </div>
-        {event.deliveries.map((d) => (
+        {(event.deliveries || []).map((d) => (
           <div key={d.id} className="delivery">
             <div className="row between">
               <strong>→ {d.destination_name}</strong>
@@ -622,7 +662,7 @@ function EventDetail({ id, onBack, onChanged }) {
             </p>
             {d.last_error && <p className="error small">{d.last_error}</p>}
             <ol className="attempts">
-              {d.attempts_log.map((a) => (
+              {(d.attempts_log || []).map((a) => (
                 <li key={a.attempt_no}>
                   Attempt {a.attempt_no} — {a.response_code != null ? `HTTP ${a.response_code}` : 'no response'}
                   {a.latency_ms != null && ` · ${a.latency_ms} ms`}
@@ -648,12 +688,13 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false)
 
   if (!user) {
-    if (showLogin) return <LoginForm onLogin={setUser} onBack={() => setShowLogin(false)} />
-    return <Landing onLogin={setUser} onSignIn={() => setShowLogin(true)} />
+    if (showLogin) return <ErrorBoundary onReset={() => { setShowLogin(false) }}><LoginForm onLogin={setUser} onBack={() => setShowLogin(false)} /></ErrorBoundary>
+    return <ErrorBoundary onReset={() => { setShowLogin(false) }}><Landing onLogin={setUser} onSignIn={() => setShowLogin(true)} /></ErrorBoundary>
   }
   const bump = () => setRefreshKey((k) => k + 1)
 
   return (
+    <ErrorBoundary onReset={() => { setView('dashboard'); setOpenEventId(null) }}>
     <div className="app">
       <header className="topnav dark">
         <a className="brand" href="#" onClick={(e) => { e.preventDefault(); setView('dashboard'); setOpenEventId(null) }}>◆ IntegrationHub</a>
@@ -674,5 +715,6 @@ export default function App() {
         )}
       </main>
     </div>
+    </ErrorBoundary>
   )
 }
